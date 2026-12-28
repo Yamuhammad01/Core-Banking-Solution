@@ -19,6 +19,7 @@ using CoreBanking.Infrastructure.Repository;
 using CoreBanking.Infrastructure.Services;
 using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -53,10 +54,12 @@ builder.Services.AddHttpClient<IEmailSenderr, EmailSender>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
 });
-// port configuration for Render Deployment
-
-//var port = Environment.GetEnvironmentVariable("PORT") ?? "5000";
-//builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+// Bind to Render's injected PORT when running in cloud hosting; locally launchSettings.json controls URLs.
+var port = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(port))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
 
 builder.Services.AddIdentityApiEndpoints<Customer>()
     .AddRoles<IdentityRole>()
@@ -328,18 +331,29 @@ using (var scope = app.Services.CreateScope())
 
 var authGroup = app.MapGroup("/api/auth");
 // Configure the HTTP request pipeline.
+var forwardedHeadersOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedHeadersOptions.KnownNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
+
 app.UseSwagger();
 app.UseSwaggerUI();
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 
 //app.MapIdentityApi<IdentityUser>();
 
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapGet("/", () => "Core Banking API is running");// simple health check endpoint 
-app.MapGet("/health", () => new { status = "healthy", timestamp = DateTime.UtcNow });
+app.MapMethods("/", new[] { "GET", "HEAD" }, () => "Core Banking API is running");// simple health check endpoint
+app.MapMethods("/health", new[] { "GET", "HEAD" }, () => new { status = "healthy", timestamp = DateTime.UtcNow });
 
 
 authGroup.MapIdentityApi<Customer>();
